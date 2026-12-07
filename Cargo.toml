@@ -1,0 +1,15 @@
+[package]
+name = "shamshir"
+version = "0.1.0"
+edition = "2024"
+description = "Read-only Linux hardening assessments with optional local LLM explanations"
+
+[dependencies]
+axum = "0.8"
+reqwest = { version = "0.13", default-features = false, features = ["json", "rustls"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+subtle = "2"
+tempfile = "3"
+tokio = { version = "1", features = ["fs", "io-util", "macros", "net", "process", "rt-multi-thread", "signal", "sync", "time"] }
+uuid = { version = "1", features = ["serde", "v4"] }

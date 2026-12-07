@@ -1,0 +1,18 @@
+{
+  "schema_version": 1,
+  "ssh": {
+    "permit_root_login": "prohibit_password",
+    "password_authentication": true,
+    "kbd_interactive_authentication": true
+  },
+  "kernel": {
+    "randomize_va_space": 1,
+    "dmesg_restrict": 0,
+    "kptr_restrict": 0
+  },
+  "files": {
+    "passwd": {"uid": 0, "mode": 436, "regular": true},
+    "group": {"uid": 1000, "mode": 420, "regular": true},
+    "shadow": {"uid": 0, "mode": 420, "regular": true}
+  }
+}

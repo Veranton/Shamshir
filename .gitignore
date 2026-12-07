@@ -1,0 +1,9 @@
+/target/
+/shamshir-data/
+
+# Local configuration and assessment exports
+.env
+.env.*
+!.env.example
+/snapshot.json
+.DS_Store

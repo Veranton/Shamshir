@@ -1,0 +1,230 @@
+openapi: 3.1.0
+info:
+  title: Shamshir
+  version: 0.1.0
+  description: Read-only Linux hardening assessment API.
+servers:
+  - url: http://127.0.0.1:7070
+security:
+  - bearerAuth: []
+paths:
+  /healthz:
+    get:
+      operationId: health
+      summary: Check API liveness
+      security: []
+      responses:
+        '200':
+          description: API is running
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status]
+                properties:
+                  status: { const: ok }
+  /v1/catalog:
+    get:
+      operationId: getCatalog
+      summary: List available defensive categories and their collection strategies
+      responses:
+        '200':
+          description: Ordered assessment catalog
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  required: [category, strategy]
+                  properties:
+                    category: { $ref: '#/components/schemas/Category' }
+                    strategy: { enum: [effective_ssh_config, kernel_sysctl, file_metadata] }
+        '401': { $ref: '#/components/responses/Error' }
+  /v1/runs:
+    post:
+      operationId: createRun
+      summary: Queue an assessment
+      description: Accepts a JSON body up to 32 KiB. Local collection requires Linux. One worker processes runs with up to 16 additional runs queued.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              oneOf:
+                - type: object
+                  required: [source]
+                  additionalProperties: false
+                  properties:
+                    source: { const: local }
+                    categories: { $ref: '#/components/schemas/CategorySelection' }
+                - type: object
+                  required: [source, snapshot]
+                  additionalProperties: false
+                  properties:
+                    source: { const: snapshot }
+                    categories: { $ref: '#/components/schemas/CategorySelection' }
+                    snapshot: { $ref: '#/components/schemas/Snapshot' }
+      responses:
+        '202':
+          description: Run accepted and saved
+          headers:
+            Location:
+              schema: { type: string, format: uri-reference }
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [id, status_url]
+                properties:
+                  id: { type: string, format: uuid }
+                  status_url: { type: string, format: uri-reference }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+        '413': { $ref: '#/components/responses/Error' }
+        '415': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
+        '500': { $ref: '#/components/responses/Error' }
+        '503': { $ref: '#/components/responses/Error' }
+  /v1/runs/{id}:
+    get:
+      operationId: getRun
+      summary: Retrieve status and the completed report
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          description: Persisted assessment record
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Run' }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '500': { $ref: '#/components/responses/Error' }
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+  responses:
+    Error:
+      description: The request could not be completed. The code identifies the cause.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+  schemas:
+    Category:
+      type: string
+      enum: [ssh_hardening, kernel_hardening, file_permissions]
+    CategorySelection:
+      type: [array, 'null']
+      minItems: 1
+      description: Omit to assess every category. Duplicate selections are evaluated once.
+      items: { $ref: '#/components/schemas/Category' }
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code]
+          properties:
+            code:
+              type: string
+              enum: [unauthorized, invalid_request, payload_too_large, unsupported_media_type,
+                     linux_required, unsupported_snapshot_version, queue_full, worker_unavailable,
+                     invalid_run_id, run_not_found, not_found, method_not_allowed, storage_error]
+    Snapshot:
+      type: object
+      additionalProperties: false
+      required: [schema_version]
+      properties:
+        schema_version: { const: 1 }
+        ssh:
+          type: object
+          additionalProperties: false
+          properties:
+            permit_root_login: { enum: ['no', 'yes', prohibit_password, forced_commands_only, null] }
+            password_authentication: { type: [boolean, 'null'] }
+            kbd_interactive_authentication: { type: [boolean, 'null'] }
+        kernel:
+          type: object
+          additionalProperties: false
+          properties:
+            randomize_va_space: { $ref: '#/components/schemas/KernelObservation' }
+            dmesg_restrict: { $ref: '#/components/schemas/KernelObservation' }
+            kptr_restrict: { $ref: '#/components/schemas/KernelObservation' }
+        files:
+          type: object
+          additionalProperties: false
+          properties:
+            passwd: { $ref: '#/components/schemas/FileObservation' }
+            group: { $ref: '#/components/schemas/FileObservation' }
+            shadow: { $ref: '#/components/schemas/FileObservation' }
+    KernelObservation:
+      type: [integer, 'null']
+      minimum: 0
+      maximum: 4294967295
+    FileObservation:
+      type: [object, 'null']
+      additionalProperties: false
+      required: [uid, mode, regular]
+      properties:
+        uid: { type: integer, minimum: 0, maximum: 4294967295 }
+        mode: { type: integer, minimum: 0, maximum: 4095, description: Unix permission bits as a decimal integer }
+        regular: { type: boolean }
+    Run:
+      type: object
+      required: [id, status, source, created_at_unix_ms, report, error]
+      properties:
+        id: { type: string, format: uuid }
+        status: { enum: [queued, running, completed, failed] }
+        source: { enum: [local, snapshot] }
+        created_at_unix_ms: { type: integer, minimum: 0 }
+        report:
+          oneOf:
+            - { $ref: '#/components/schemas/Report' }
+            - { type: 'null' }
+        error: { enum: [interrupted, collection_failed, null] }
+    Report:
+      type: object
+      required: [baseline_version, findings, model]
+      properties:
+        baseline_version: { const: 1 }
+        findings:
+          type: array
+          minItems: 3
+          maxItems: 9
+          items: { $ref: '#/components/schemas/Finding' }
+        model: { $ref: '#/components/schemas/Advisory' }
+    Finding:
+      type: object
+      required: [id, verdict, source, observed, expected]
+      properties:
+        id: { type: string }
+        verdict: { enum: [pass, fail, unknown] }
+        source: { type: string }
+        observed: { type: [string, 'null'] }
+        expected: { type: string }
+    Advisory:
+      oneOf:
+        - type: object
+          required: [status]
+          properties:
+            status: { const: disabled }
+        - type: object
+          required: [status, model, text]
+          properties:
+            status: { const: completed }
+            model: { type: string }
+            text: { type: string }
+        - type: object
+          required: [status, model, error]
+          properties:
+            status: { const: failed }
+            model: { type: string }
+            error: { enum: [timeout, unreachable, http_error, invalid_response, response_too_large] }
